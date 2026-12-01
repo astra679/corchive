@@ -299,3 +299,23 @@ body::before {
   font-size: 12px; line-height: 20px; cursor: pointer; padding: 0;
 }
 .edit-photos .ep .rm:hover { background: #ff6369; }
+
+/* ========== 韩国视图 ========== */
+.korea-btn { cursor: pointer; font-family: inherit; background: none; }
+.korea-btn:hover { background: #ffffff14; }
+
+#koreaView {
+    position: fixed; inset: 0; z-index: 50;
+    background: linear-gradient(180deg, #0a1228 0%, #12203f 55%, #1a2a4d 100%);
+    display: none; flex-direction: column;
+}
+.korea-back {
+    position: absolute; top: 18px; left: 24px; z-index: 5;
+    cursor: pointer; font-family: inherit; background: #16203ccc;
+}
+.korea-map-wrap {
+    position: relative; flex: 1; width: 100%;
+    overflow: hidden;
+}
+#koreaCanvas { display: block; cursor: grab; }
+#koreaCanvas:active { cursor: grabbing; }

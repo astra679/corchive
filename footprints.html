@@ -12,11 +12,11 @@
 <body>
 
 <header class="fp-header">
-  <a class="fp-back" href="index.html">← 返回日历</a>
-  <h1>🌌 足迹 </h1>
-  <span id="fpUserRole" class="fp-role"></span>
+    <a class="fp-back" href="index.html">← 返回日历</a>
+    <h1>🌌 足迹 </h1>
+    <button id="koreaViewBtn" class="fp-back korea-btn" style="display:none">🇰🇷 韩国详细视图</button>
+    <span id="fpUserRole" class="fp-role"></span>
 </header>
-
 
 <div id="mapWrap" class="map-wrap">
   <!-- SVG 地图由 JS 注入 -->
@@ -107,6 +107,11 @@
 </div>
 
 
+<!-- 韩国详细视图（全屏覆盖层） -->
+<div id="koreaView" style="display:none">
+    <button id="koreaBackBtn" class="fp-back korea-back">← 返回世界地图</button>
+    <div id="koreaMapWrap" class="korea-map-wrap"><!-- 韩国地图 canvas 与光点由 JS 注入 --></div>
+</div>
 
 
 <script src="footprints.js"></script>

@@ -17,6 +17,12 @@ let lbList = [], lbIdx = 0;
 let editTarget = null;          // 正在编辑的 visit 对象
 let editKeep = [];              // 保留的旧照片 URL
 let editNewFiles = [];          // 新选的待上传文件
+// ========== 韩国视图全局 ==========
+let koreaFeature = null;      // 韩国边界要素（world-atlas 中 id="410"）
+let koreaActive = false;      // 是否处于韩国视图
+let koreaInited = false;      // 韩国地图是否已初始化
+let koreaHover = false;       // 世界地图上鼠标是否悬停韩国（用于高亮）
+
 
 // ========== 工具 ==========
 const $ = id => document.getElementById(id);
@@ -131,9 +137,8 @@ function initGlobe() {
     positionCities();
   });
   canvasEl.addEventListener("pointerup", () => {
-    dragging = false;
-    isDragging = false;   // 松手后保持暂停（spinning 仍为 false）
-  });
+    dragging = false; isDragging = false;
+});
 
     let baseScale = mapSize / 2 - 24;   // 新增：基准 scale 存为变量
   projection = d3.geoOrthographic()
@@ -145,21 +150,54 @@ function initGlobe() {
 
 
   // 拖拽旋转
-
-
-  window.addEventListener("resize", () => location.reload());
+   window.addEventListener("resize", () => location.reload());
 
   // 加载真实国家边界数据
   fetch("https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json")
     .then(r => r.json())
     .then(world => {
       worldFeatures = topojson.feature(world, world.objects.countries).features;
+      koreaFeature = worldFeatures.find(f => String(f.id) === "410"); // ★ 新增：韩国 (ISO 410)
+      $("koreaViewBtn").style.display = "inline-block";               // ★ 新增
       drawGlobe();
       positionCities();
     })
     .catch(err => console.error("地图数据加载失败", err));
 
   drawGlobe();
+      // ===== 韩国区域点击/悬停判定（自包含，不依赖上面的拖拽逻辑）=====
+    let kdStart = null; // 按下起点，用于区分点击与拖拽
+
+    canvasEl.addEventListener("pointerdown", e => {
+        kdStart = { x: e.clientX, y: e.clientY };
+    });
+
+    canvasEl.addEventListener("pointerup", e => {
+        if (!kdStart) return;
+        const moved = Math.hypot(e.clientX - kdStart.x, e.clientY - kdStart.y);
+        kdStart = null;
+        if (moved >= 6) return;                 // 拖拽旋转，不算点击
+        const rect = canvasEl.getBoundingClientRect();
+        const inv = projection.invert([e.clientX - rect.left, e.clientY - rect.top]);
+        console.log("[韩国点击调试] invert =", inv);   // 调试用，跑通后可删
+        if (inv && isFinite(inv[0]) && koreaFeature &&
+            d3.geoContains(koreaFeature, inv)) {
+            openKoreaView();
+        }
+    });
+
+    canvasEl.addEventListener("pointermove", e => {
+        if (!koreaFeature || !projection) return;
+        const rect = canvasEl.getBoundingClientRect();
+        const inv = projection.invert([e.clientX - rect.left, e.clientY - rect.top]);
+        const over = !!(inv && isFinite(inv[0]) && d3.geoContains(koreaFeature, inv));
+        if (over !== koreaHover) {
+            koreaHover = over;
+            canvasEl.style.cursor = over ? "pointer" : "";
+            drawGlobe();
+        }
+    });
+
 }
 
 function drawGlobe() {
@@ -178,6 +216,17 @@ function drawGlobe() {
   ctx.strokeStyle = "#cdbf9822";
   ctx.lineWidth = 0.6;
   ctx.stroke();
+  
+// ★ 韩国高亮底色（悬停时加深）
+if (koreaFeature) {
+    ctx.beginPath();
+    geoPathGen(koreaFeature);
+    ctx.fillStyle = koreaHover ? "#d9a44166" : "#d9a4412e";
+    ctx.fill();
+    ctx.strokeStyle = koreaHover ? "#f0c040" : "#d9a44188";
+    ctx.lineWidth = koreaHover ? 1.4 : 1;
+    ctx.stroke();
+}
   // 国家边界（金色线条）
   if (worldFeatures.length) {
     ctx.beginPath();
@@ -261,8 +310,7 @@ document.addEventListener("pointerdown", e => {
   if (canvasEl.contains(t)) return;
   if (t.closest(".city-dot, .photo-pile, .city-name, .city-menu, .preview-marker")) return;
   // 详情弹窗/大图/添加弹窗开着时，点击不算
-  if (t.closest("#detailModal, #lightbox, #addModal, #editModal")) return;
-
+  if (t.closest("#detailModal, #lightbox, #addModal, #editModal, #koreaView")) return;
   spinning = true;
 });
 
@@ -278,6 +326,7 @@ async function loadVisits() {
   if (error) { console.error(error); return; }
   visits = data || [];
   renderCities();
+  if (koreaActive) renderKoreaCities();
 }
 
 function renderCities() {
@@ -702,6 +751,7 @@ function closeEdit() {
 
 // "在此城市添加一次到访"
 $("btnAddVisitHere").onclick = () => {
+  if (koreaActive) exitKoreaView(); 
   const [country, city] = currentCityKey.split("|");
   const v = visits.find(x => cityKey(x) === currentCityKey);
   $("addModal").style.display = "flex";
@@ -730,6 +780,192 @@ function highlightCluster(id, on) {
   document.querySelectorAll(`[data-cluster="${id}"]`).forEach(el => {
     el.classList.toggle("hl", on);
   });
+}
+
+// ==========================================================
+// 韩国详细视图（B3：同页平面地图，d3.geoMercator + fitExtent）
+// ==========================================================
+const isKoreaVisit = v =>
+    v.country === "韩国" ||
+    (v.country || "").toUpperCase() === "KR" ||
+    CN_COUNTRY_CODE[v.country] === "KR";
+
+let kProj, kPathGen, kCtx, kCanvas, kW, kH;
+let kCityEls = [];
+let kTransform = { k: 1, x: 0, y: 0 };
+
+$("koreaViewBtn").onclick = () => openKoreaView();
+$("koreaBackBtn").onclick = () => exitKoreaView();
+
+function openKoreaView() {
+    if (!koreaFeature) return;               // 边界数据没加载完就先忽略
+    koreaActive = true;
+    spinning = false;                        // 覆盖层下地球暂停，省性能
+    $("koreaView").style.display = "flex";
+    if (!koreaInited) { initKoreaMap(); koreaInited = true; }
+    renderKoreaCities();
+}
+
+function exitKoreaView() {
+    koreaActive = false;
+    $("koreaView").style.display = "none";
+    spinning = true;                         // 回到世界地图恢复自转
+}
+
+function initKoreaMap() {
+    const wrap = $("koreaMapWrap");
+    kCanvas = document.createElement("canvas");
+    kCanvas.id = "koreaCanvas";
+    kW = wrap.clientWidth;
+    kH = wrap.clientHeight;
+    kCanvas.width = kW; kCanvas.height = kH;
+    wrap.appendChild(kCanvas);
+    kCtx = kCanvas.getContext("2d");
+
+    // 墨卡托投影，自动让韩国边界铺满画布（四周留 40px）
+    kProj = d3.geoMercator().fitExtent([[40, 40], [kW - 40, kH - 40]], koreaFeature);
+    kPathGen = d3.geoPath(kProj, kCtx);
+
+    // 滚轮缩放（以鼠标位置为中心），与地球逻辑手感一致
+    kCanvas.addEventListener("wheel", e => {
+        e.preventDefault();
+        const rect = kCanvas.getBoundingClientRect();
+        const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+        const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+        const k2 = Math.max(1, Math.min(12, kTransform.k * factor));
+        kTransform.x = mx - (mx - kTransform.x) * (k2 / kTransform.k);
+        kTransform.y = my - (my - kTransform.y) * (k2 / kTransform.k);
+        kTransform.k = k2;
+        drawKorea(); positionKoreaCities();
+    }, { passive: false });
+
+    // 拖拽平移
+    let drag = false, lx = 0, ly = 0;
+    kCanvas.addEventListener("pointerdown", e => {
+        drag = true; lx = e.clientX; ly = e.clientY;
+        kCanvas.setPointerCapture(e.pointerId);
+    });
+    kCanvas.addEventListener("pointermove", e => {
+        if (!drag) return;
+        kTransform.x += e.clientX - lx;
+        kTransform.y += e.clientY - ly;
+        lx = e.clientX; ly = e.clientY;
+        drawKorea(); positionKoreaCities();
+    });
+    kCanvas.addEventListener("pointerup", () => drag = false);
+
+    drawKorea();
+}
+
+function drawKorea() {
+    const { k, x, y } = kTransform;
+    kCtx.setTransform(1, 0, 0, 1, 0, 0);
+    kCtx.clearRect(0, 0, kW, kH);
+    kCtx.fillStyle = "#0e1a3a99";            // 海域底色
+    kCtx.fillRect(0, 0, kW, kH);
+
+    kCtx.setTransform(k, 0, 0, k, x, y);
+    // 经纬网（淡）
+    kCtx.beginPath();
+    kPathGen(d3.geoGraticule10());
+    kCtx.strokeStyle = "#cdbf9818";
+    kCtx.lineWidth = 0.6 / k;
+    kCtx.stroke();
+    // 韩国本土 + 济州岛等（金底）
+    kCtx.beginPath();
+    kPathGen(koreaFeature);
+    kCtx.fillStyle = "#1c2c52";
+    kCtx.fill();
+    kCtx.strokeStyle = "#d9a441";
+    kCtx.lineWidth = 1.4 / k;
+    kCtx.stroke();
+}
+
+function renderKoreaCities() {
+    const wrap = $("koreaMapWrap");
+    wrap.querySelectorAll(".city-dot,.city-name,.photo-pile").forEach(e => e.remove());
+    kCityEls = [];
+    if (!kProj) return;
+
+    // 宽松匹配：只留韩国记录；按 country|city 分组（同城合并为一个光点）
+    const groups = {};
+    visits.filter(isKoreaVisit).forEach(v => (groups[cityKey(v)] ||= []).push(v));
+
+    Object.values(groups).forEach(m => {
+        const v0 = m[0];
+        const id = "kr" + Math.round(v0.lng * 100) + "_" + Math.round(v0.lat * 100);
+        const add = (el, offset) => {
+            el.style.margin = offset;
+            el.dataset.cluster = id;
+            wrap.appendChild(el);
+            kCityEls.push({ el, lng: v0.lng, lat: v0.lat });
+        };
+
+        const dot = document.createElement("div");
+        dot.className = "city-dot";
+        dot.title = m.map(v => fmtRange(v.start_date, v.end_date)).join("\n");
+        add(dot, "-6px 0 0 -6px");
+
+        // 同城多次到访 → ×N 角标
+        if (m.length > 1) {
+            const badge = document.createElement("span");
+            badge.className = "pile-badge";
+            badge.textContent = "×" + m.length;
+            dot.appendChild(badge);
+        }
+        // 点击光点 → 与世界地图完全一致的城市详情
+        dot.onclick = e => { e.stopPropagation(); openDetail(v0.country, v0.city); };
+
+        // 名称标签（与世界地图同款显示：英文城市 · 国家码）
+        const dispCity = enName(v0.city);
+        const dispCountry = v0.country.length === 2 ? v0.country
+            : (CN_COUNTRY_CODE[v0.country] || v0.country);
+        const name = document.createElement("div");
+        name.className = "city-name";
+        name.textContent = `${dispCity} · ${dispCountry}`;
+        add(name, "16px 0 0 12px");
+
+        // 照片贴纸（最新一条有照片的到访）
+        const latestWithPhoto = m.find(v => v.photos && v.photos.length);
+        if (latestWithPhoto) {
+            const pile = document.createElement("div");
+            pile.className = "photo-pile";
+            const img = document.createElement("img");
+            img.src = latestWithPhoto.photos[0];
+            pile.appendChild(img);
+            pile.onclick = () => openDetail(v0.country, v0.city);
+            add(pile, "-94px 0 0 -30px");
+            pile.onmouseenter = () => highlightCluster(id, true);
+            pile.onmouseleave = () => highlightCluster(id, false);
+        }
+    });
+    positionKoreaCities();
+}
+
+function positionKoreaCities() {
+    if (!kProj) return;
+    const { k, x, y } = kTransform;
+    kCityEls.forEach(c => {
+        const p = kProj([c.lng, c.lat]);
+        const px = p[0] * k + x, py = p[1] * k + y;
+        const visible = px > -100 && px < kW + 100 && py > -100 && py < kH + 100;
+        c.el.style.display = visible ? "block" : "none";
+        if (visible) { c.el.style.left = px + "px"; c.el.style.top = py + "px"; }
+    });
+
+    // 名称标签防重叠：同屏且贴近时上下交错（与世界地图同款策略）
+    (function avoidLabelOverlap() {
+        const labels = kCityEls.filter(c => c.el.classList.contains("city-name"))
+                               .filter(c => c.el.style.display !== "none");
+        labels.sort((a, b) => a.lat - b.lat);
+        labels.forEach((c, i, arr) => {
+            const prev = arr[i - 1];
+            if (!prev) return;
+            const dx = Math.abs(c.el.offsetLeft - prev.el.offsetLeft);
+            const dy = Math.abs(c.el.offsetTop - prev.el.offsetTop);
+            if (dx < 90 && dy < 14) c.el.style.marginTop = (i % 2 === 0 ? "30px" : "-14px");
+        });
+    })();
 }
 
 
