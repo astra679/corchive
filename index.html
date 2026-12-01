@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<nav>
+  <a href="index.html">首页</a>
+  <a href="footprints.html">关于我</a>
+</nav>
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>行程记录</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+
+
+
+<body>
+  <div class="bg-layer"></div>
+  
+  <div class="app">
+
+  <!-- 顶部工具条（建议放这） -->
+  <div class="top-toolbar">
+    <input type="text" id="searchInput" placeholder="🔍 搜索行程（空格分隔多关键词）" autocomplete="off">
+    <button id="archiveBtn" class="archive-btn">📚 行程档案馆</button>
+  </div>
+
+    <!-- 日历头部 -->
+    <div class="calendar-header">
+      <button id="prevMonth" class="nav-btn">‹</button>
+      <div class="month-picker-wrap">
+        <span id="monthLabel" class="month-label">加载中...</span>
+      </div>
+      <button id="nextMonth" class="nav-btn">›</button>
+    </div>
+
+    <!-- 工具栏 -->
+    <div class="toolbar" style="display: flex; justify-content: center; gap: 10px;">
+      <button id="todayBtn" class="small-btn">回到今天</button>
+      <button id="authBtn" class="small-btn">登录</button>
+    </div>
+
+    <!-- 星期头 -->
+    <div class="weekdays">
+      <span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span>
+    </div>
+
+    <!-- 日历网格 -->
+    <div id="calendarGrid" class="calendar-grid"></div>
+
+    <!-- 当天行程列表 -->
+    <div class="day-panel glass">
+      <div class="day-panel-header">
+        <h2 id="selectedDateLabel">请选择日期</h2>
+        <button id="addScheduleBtn" class="primary-btn" style="display:none;">+ 新增行程</button>
+      </div>
+      <div id="dayScheduleList" class="schedule-list">
+        <div class="empty-tip">点击上方日历查看行程</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 自定义年月选择器弹窗（底部弹出） -->
+  <div id="pickerOverlay" class="modal-overlay picker-overlay">
+    <div class="picker-container glass">
+      <div class="picker-header">
+        <button id="pickerCancelBtn" class="text-btn">取消</button>
+        <span>选择月份</span>
+        <div style="width: 40px;"></div> <!-- 占位保持居中 -->
+      </div>
+      
+      <!-- 年份滑动列表 -->
+      <div class="picker-years-wrap">
+        <div id="yearList" class="picker-years">
+          <!-- JS 动态生成年份 -->
+        </div>
+      </div>
+
+      <!-- 月份网格 -->
+      <div id="monthList" class="picker-months">
+        <!-- JS 动态生成月份 -->
+      </div>
+    </div>
+  </div>
+
+  <!-- 新增/编辑行程弹窗 -->
+  <div id="modalOverlay" class="modal-overlay">
+    <div class="modal glass">
+      <h3 id="modalTitle">新增行程</h3>
+      <input type="hidden" id="editId">
+      <label>标题 <span class="required">*</span></label>
+      <input type="text" id="inputTitle" placeholder="例如：机场接送" maxlength="50">
+      <label>备注</label>
+      <textarea id="inputRemark" placeholder="选填" rows="3"></textarea>
+        <label>颜色标签</label>
+        <div id="colorPicker" class="color-picker">
+          <div class="color-option">
+            <button type="button" class="color-dot" data-color="blue" style="--dot:#4A90E2"></button>
+            <span class="color-label">品牌活动</span>
+          </div>
+          <div class="color-option">
+            <button type="button" class="color-dot" data-color="pink" style="--dot:#F6809A"></button>
+            <span class="color-label">舞台</span>
+          </div>
+          <div class="color-option">
+            <button type="button" class="color-dot" data-color="green" style="--dot:#5CD4A6"></button>
+            <span class="color-label">直播</span>
+          </div>
+          <div class="color-option">
+            <button type="button" class="color-dot" data-color="yellow" style="--dot:#F5B741"></button>
+            <span class="color-label">签售</span>
+          </div>
+          <div class="color-option">
+            <button type="button" class="color-dot" data-color="purple" style="--dot:#9A7CE3"></button>
+            <span class="color-label">其他</span>
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button id="deleteBtn" class="danger-btn" style="display:none;">删除</button>
+          <button id="cancelBtn" class="secondary-btn">取消</button>
+          <button id="saveBtn" class="primary-btn">保存</button>
+        </div>
+      </div>
+    </div>
+
+
+  <!-- 登录/注册弹窗 -->
+  <div id="authOverlay" class="modal-overlay">
+    <div class="modal glass">
+      <h3>登录 / 注册</h3>
+      <label>邮箱</label>
+      <input type="email" id="authEmail" placeholder="your@email.com">
+      <label>密码</label>
+      <input type="password" id="authPassword" placeholder="至少6位">
+      <div class="modal-actions" style="justify-content: space-between;">
+        <button id="authCancelBtn" class="secondary-btn">取消</button>
+        <div style="display:flex; gap:8px;">
+          <button id="authSignUpBtn" class="secondary-btn">注册</button>
+          <button id="authSignInBtn" class="primary-btn">登录</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<!-- 搜索结果弹窗 -->
+<div id="searchModal" class="fx-overlay" style="display:none;">
+  <div class="fx-box">
+    <div class="fx-head">
+      <h3>搜索结果 <span id="searchCount"></span></h3>
+      <button class="fx-close" onclick="closeSearch()">✕</button>
+    </div>
+    <div id="searchResults" class="search-results"></div>
+  </div>
+</div>
+
+<!-- 行程档案馆 -->
+<div id="archiveView" class="fx-overlay" style="display:none;">
+  <div class="fx-box">
+    <div class="fx-head">
+      <h3 id="archiveTitle">📚 行程档案馆</h3>
+      <button class="fx-close" onclick="closeArchive()">✕</button>
+    </div>
+    <div id="archiveYearGrid" class="archive-year-grid"></div>
+    <div id="archiveListWrap" style="display:none;">
+      <div class="archive-tabs" id="archiveTabs"></div>
+      <div id="archiveList" class="archive-list"></div>
+    </div>
+  </div>
+</div>
+
+  <script src="app.js"></script>
+</body>
+</html>

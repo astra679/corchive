@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>足迹 · 行程地图</title>
+<link rel="stylesheet" href="footprints.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3"></script>
+
+</head>
+<body>
+
+<header class="fp-header">
+  <a class="fp-back" href="index.html">← 返回日历</a>
+  <h1>🌌 足迹</h1>
+  <span id="fpUserRole" class="fp-role"></span>
+</header>
+
+<div id="mapWrap" class="map-wrap">
+  <!-- SVG 地图由 JS 注入 -->
+</div>
+
+<button id="addFootprintBtn" class="fp-add-btn" style="display:none">＋ 添加足迹</button>
+
+<!-- 添加足迹弹窗（第1步：定位） -->
+<div id="addModal" class="fp-modal" style="display:none">
+  <div class="fp-modal-box">
+    <button class="fp-close" id="addModalClose">✕</button>
+    <h2 id="addModalTitle">＋ 添加足迹 · 第 1 步 定位城市</h2>
+    <div id="step1">
+      <label>国家</label>
+      <input id="inpCountry" placeholder="如：韩国">
+      <label>城市</label>
+      <input id="inpCity" placeholder="如：首尔">
+      <button id="btnGeocode" class="fp-primary">🔍 在地图上定位</button>
+      <div id="geoStatus" class="fp-status"></div>
+    </div>
+<div id="step2" style="display:none">
+  <div class="fp-preview-tip">
+    <div id="geoPreviewInfo" style="font-size:13px;color:#e8d9a8"></div>
+    标记已自动转到地球中央，请确认：<br>
+    <button id="btnLocOk" class="fp-primary">✔ 位置正确，继续</button>
+    <button id="btnLocRetry" class="fp-ghost">✕ 不对，重新定位</button>
+  </div>
+</div>
+
+    <div id="step3" style="display:none">
+      <label>到达日期</label>
+      <input type="date" id="inpStart">
+      <label>离开日期（单日到访可留空）</label>
+      <input type="date" id="inpEnd">
+      <label>照片（可多选）</label>
+      <input type="file" id="inpPhotos" accept="image/*" multiple>
+      <label>文字记录</label>
+      <textarea id="inpNote" rows="4" placeholder="这一次到访的记忆……"></textarea>
+      <button id="btnSaveVisit" class="fp-primary">💾 保存这次到访</button>
+      <div id="saveStatus" class="fp-status"></div>
+    </div>
+  </div>
+</div>
+
+<!-- 城市详情弹窗（胶片感） -->
+<div id="detailModal" class="fp-modal" style="display:none">
+  <div class="detail-box">
+    <button class="fp-close" id="detailClose">✕</button>
+    <h2 id="detailCity"></h2>
+    <div id="detailCount" class="detail-count"></div>
+    <div id="visitList"></div>
+    <div id="detailAdminBar" style="display:none">
+      <button id="btnAddVisitHere" class="fp-primary">＋ 添加一次到访</button>
+    </div>
+  </div>
+</div>
+
+<!-- 大图查看器 -->
+<div id="lightbox" class="lightbox" style="display:none">
+  <button class="lb-btn lb-prev" id="lbPrev">‹</button>
+  <img id="lbImg" src="" alt="">
+  <button class="lb-btn lb-next" id="lbNext">›</button>
+  <div id="lbCounter" class="lb-counter"></div>
+</div>
+
+<script src="footprints.js"></script>
+</body>
+</html>
