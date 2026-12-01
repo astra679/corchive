@@ -55,7 +55,7 @@ body::before {
 /* 城市光点 */
 .city-dot {
   position: absolute;
-  width: 12px; height: 12px;
+  width: 6px; height: 6px;
   margin: -6px 0 0 -6px;
   border-radius: 50%;
   background: #ffe9a8;
@@ -276,3 +276,26 @@ body::before {
   padding: 8px 14px; color: #e8eaf2; cursor: pointer; font-size: 14px;
 }
 .city-menu div:hover { background: #f0c040; color: #1b2340; }
+.city-dot.hl {
+  transform: scale(1.8);
+  box-shadow: 0 0 22px 6px #f0c040cc;
+  z-index: 5;
+}
+.city-name.hl {
+  color: #f0c040;
+  text-shadow: 0 0 10px #f0c04088;
+  font-weight: bold;
+}
+.photo-pile.hl { transform: scale(1.08); }
+
+
+.edit-photos { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 10px; }
+.edit-photos .ep { position: relative; width: 84px; height: 84px; }
+.edit-photos .ep img { width: 100%; height: 100%; object-fit: cover; border-radius: 6px; }
+.edit-photos .ep .rm {
+  position: absolute; top: -6px; right: -6px;
+  width: 20px; height: 20px; border-radius: 50%;
+  border: none; background: #e5484d; color: #fff;
+  font-size: 12px; line-height: 20px; cursor: pointer; padding: 0;
+}
+.edit-photos .ep .rm:hover { background: #ff6369; }

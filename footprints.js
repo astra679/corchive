@@ -14,12 +14,31 @@ let visits = [];          // 全部到访记录
 let pendingLoc = null;    // 定位预览中的坐标
 let currentCityKey = null;// 当前打开详情的城市
 let lbList = [], lbIdx = 0;
+let editTarget = null;          // 正在编辑的 visit 对象
+let editKeep = [];              // 保留的旧照片 URL
+let editNewFiles = [];          // 新选的待上传文件
 
 // ========== 工具 ==========
 const $ = id => document.getElementById(id);
 const esc = s => (s||"").replace(/[&<>"']/g, c =>
   ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const cityKey = v => v.country + "|" + v.city;
+const cityKey = v => v.country + "|" + v.city;                                  // 详情查询仍用它
+//  // 分组用它
+const coordKey = v => Math.round(v.lat * 20) / 20 + "," + Math.round(v.lng * 20) / 20;
+
+// ===== 城市名规范化表（显示统一英文）=====
+const CITY_EN = {
+  "仁川":"Incheon", "首尔":"Seoul", "多伦多":"Toronto", "纽约":"New York",
+  "亚特兰大":"Atlanta", "欧文":"Irving", "洛杉矶":"Los Angeles",
+  "旧金山":"San Francisco", "横滨":"Yokohama", "神奈川":"Kanagawa",
+  "巴黎":"Paris", "大阪":"Osaka", "东京":"Tokyo", "雅加达":"Jakarta",
+  "巴塞罗那":"Barcelona", "新加坡":"Singapore", "芝加哥":"Chicago",
+  "上海":"Shanghai", "香港":"Hong Kong", "高雄":"Kaohsiung",
+  "千叶":"Chiba",  "高阳":"Goyang", "釜山":"Busan"
+};
+
+const enName = s => CITY_EN[s] || s;
+
 // ========== 图片压缩：最大边 1600px，JPEG 质量 0.8 ==========
 function compressImage(file, maxSide = 1600, quality = 0.8) {
   return new Promise((resolve, reject) => {
@@ -236,8 +255,17 @@ d3.timer(elapsed => {
 });
 // 点击页面非地球区域 → 恢复自转
 document.addEventListener("pointerdown", e => {
-  if (canvasEl && !canvasEl.contains(e.target)) spinning = true;
+  if (!canvasEl) return;
+  const t = e.target;
+  // 地球本体、以及叠在地球上的交互元素（光点/照片堆/名称/菜单），都不算"非地球区域"
+  if (canvasEl.contains(t)) return;
+  if (t.closest(".city-dot, .photo-pile, .city-name, .city-menu, .preview-marker")) return;
+  // 详情弹窗/大图/添加弹窗开着时，点击不算
+  if (t.closest("#detailModal, #lightbox, #addModal, #editModal")) return;
+
+  spinning = true;
 });
+
 
 
 
@@ -258,7 +286,8 @@ function renderCities() {
   cityEls = [];
 
   const groups = {};
-  visits.forEach(v => (groups[cityKey(v)] ||= []).push(v));
+  visits.forEach(v => (groups[coordKey(v)] ||= []).push(v));
+
 
   // 按城市分组后，再把距离很近的城市合并为可展开的簇
   const clusters = [];
@@ -272,11 +301,12 @@ function renderCities() {
     if (near) near.members.push(list);
     else clusters.push({ lng: list[0].lng, lat: list[0].lat, members: [list] });
   });
-
   clusters.forEach(cluster => {
+    cluster.id = "cl" + Math.round(cluster.lng * 100) + "_" + Math.round(cluster.lat * 100);
     const v0 = cluster.members[0][0];
     const add = (el, offset) => {
       el.style.margin = offset;
+      el.dataset.cluster = cluster.id;          // ← 新增
       wrap.appendChild(el);
       cityEls.push({ el, lng: v0.lng, lat: v0.lat });
     };
@@ -299,9 +329,11 @@ function renderCities() {
     } else {
       // 单城市：名称标签 + 照片堆
       const m = cluster.members[0];
+      const dispCity = enName(m[0].city);
+      const dispCountry = m[0].country.length === 2 ? m[0].country : (CN_COUNTRY_CODE[m[0].country] || m[0].country);
       const name = document.createElement("div");
       name.className = "city-name";
-      name.textContent = `${m[0].city} · ${m[0].country}`;
+      name.textContent = `${dispCity} · ${dispCountry}`;
       add(name, "16px 0 0 12px");
       name.onclick = () => rotateTo(v0.lng, v0.lat);
 
@@ -312,17 +344,14 @@ function renderCities() {
         const img = document.createElement("img");
         img.src = latestWithPhoto.photos[0];
         pile.appendChild(img);
-        if (m.length > 1) {
-          const badge = document.createElement("span");
-          badge.className = "pile-badge";
-          badge.textContent = "×" + m.length;
-          pile.appendChild(badge);
-        }
         pile.onclick = () => openDetail(v0.country, v0.city);
         add(pile, "-94px 0 0 -30px");
+        pile.onmouseenter = () => highlightCluster(cluster.id, true);
+        pile.onmouseleave = () => highlightCluster(cluster.id, false);
       }
     }
   });
+
 
   positionCities();
 }
@@ -411,19 +440,67 @@ function openDetail(country, city) {
     box.querySelectorAll(".visit-admin button").forEach(btn => {
       btn.onclick = () => {
         if (btn.dataset.act === "del") deleteVisit(btn.dataset.id);
-        else editVisit(btn.dataset.id);
+        else editVisit(visits.find(x => x.id === btn.dataset.id));
       };
     });
   } else {
     $("detailAdminBar").style.display = "none";
   }
   $("detailModal").style.display = "flex";
+  spinning = false;
+
 }
 $("detailClose").onclick = () => { $("detailModal").style.display = "none"; };
 $("detailModal").onclick = e => { if (e.target === $("detailModal")) $("detailModal").style.display = "none"; };
 
+$("editFile").onchange = e => { editNewFiles.push(...e.target.files); e.target.value = ""; };
+$("editCancel").onclick = closeEdit;
+$("editSave").onclick = async () => {
+  const date = $("editDate").value;
+  if (!date) { alert("请选择日期"); return; }
+  const end = $("editEnd").value;
+if (end && end < date) { alert("离开日期不能早于到达日期"); return; }
+
+  $("editSave").disabled = true;
+  try {
+    // 上传新照片（照抄你添加时的压缩+上传流程）
+    const newUrls = [];
+    for (const f of editNewFiles) {
+      const blob = await compressImage(f);
+      const path = `fp_${Date.now()}_${Math.random().toString(36).slice(2,8)}.jpg`;
+      const { error: upErr } = await sb.storage.from("footprint-photos")
+        .upload(path, blob, { contentType: "image/jpeg" });
+      if (upErr) throw upErr;
+      const { data: pub } = sb.storage.from("footprint-photos").getPublicUrl(path);
+      newUrls.push(pub.publicUrl);
+    }
+    // 保存时才真正删除被移除的照片
+    const removed = (editTarget.photos || []).filter(u => !editKeep.includes(u));
+const { error } = await sb.from("footprints_visits").update({
+  start_date: date,
+  end_date: $("editEnd").value || null,
+  note: $("editNote").value.trim() || null,
+  photos: [...editKeep, ...newUrls]
+}).eq("id", editTarget.id);
+
+    if (error) throw error;
+    // 从 storage 删除被移除的文件
+    for (const u of removed) {
+      const path = u.split("/footprint-photos/")[1];
+      if (path) { try { await sb.storage.from("footprint-photos").remove([path]); } catch (_) {} }
+    }
+    $("editModal").style.display = "none";
+    await loadVisits();
+    openDetail(editTarget.country, editTarget.city);
+  } catch (e) { alert("保存失败：" + e.message); }
+  $("editSave").disabled = false;
+};
+$("editModalClose").onclick = () => { $("editModal").style.display = "none"; };
+
+
 // ========== 大图查看器 ==========
 function showLightbox() {
+  spinning = false;
   $("lbImg").src = lbList[lbIdx];
   $("lbCounter").textContent = `${lbIdx + 1} / ${lbList.length}`;
   $("lightbox").style.display = "flex";
@@ -581,23 +658,46 @@ $("btnSaveVisit").onclick = async () => {
 
 // 删除到访
 async function deleteVisit(id) {
-  if (!confirm("确定删除这一次到访吗？")) return;
+  const v = visits.find(x => x.id === id);   // 变量名如不同请换
+  const n = v ? (v.photos || []).length : 0;
+  if (!confirm(`将删除「${v ? v.country + " · " + v.city : ""}」${v ? v.start_date : ""} 的这条到访记录${n ? `及其 ${n} 张照片` : ""}，不可恢复。确定删除？`)) return;
   await sb.from("footprints_visits").delete().eq("id", id);
-  $("detailModal").style.display = "none";
-  await loadVisits();
+ await loadVisits();
+closeEdit();
+
 }
 
+
 // 编辑到访（简化版：弹 prompt 逐项修改文字；日期/照片暂不支持编辑，后续可增强）
-async function editVisit(id) {
-  const v = visits.find(x => x.id === id);
-  const note = prompt("修改文字记录：", v.note || "");
-  if (note === null) return;
-  await sb.from("footprints_visits").update({ note }).eq("id", id);
-  await loadVisits();
-  if ($("detailModal").style.display === "flex") {
-    const [c, ct] = currentCityKey.split("|");
-    openDetail(c, ct);
-  }
+
+function editVisit(v) {
+  editTarget = v;
+  editKeep = [...(v.photos || [])];
+  editNewFiles = [];
+  $("editDate").value = v.start_date || "";
+  $("editEnd").value = v.end_date || "";
+  $("editNote").value = v.note || "";
+  renderEditPhotos();
+  $("detailModal").style.display = "none";
+  $("editModal").style.display = "flex";
+  spinning = false;
+}
+
+function renderEditPhotos() {
+  const box = $("editPhotos");
+  box.innerHTML = "";
+  editKeep.forEach((url, i) => {
+    const d = document.createElement("div");
+    d.className = "ep";
+    d.innerHTML = `<img src="${esc(url)}" alt=""><button class="rm" title="移除">✕</button>`;
+    d.querySelector(".rm").onclick = () => { editKeep.splice(i, 1); renderEditPhotos(); };
+    box.appendChild(d);
+  });
+}
+
+function closeEdit() {
+  $("editModal").style.display = "none";
+  if (editTarget) openDetail(editTarget.country, editTarget.city);
 }
 
 // "在此城市添加一次到访"
@@ -614,6 +714,7 @@ $("btnAddVisitHere").onclick = () => {
   $("detailModal").style.display = "none";
 };
 
+
 // ========== 权限 ==========
 async function checkAdmin() {
   const { data } = await sb.auth.getUser();
@@ -625,6 +726,12 @@ async function checkAdmin() {
     $("fpUserRole").textContent = "访客模式 · 足迹只读";
   }
 }
+function highlightCluster(id, on) {
+  document.querySelectorAll(`[data-cluster="${id}"]`).forEach(el => {
+    el.classList.toggle("hl", on);
+  });
+}
+
 
 // ========== 启动 ==========
 initGlobe();

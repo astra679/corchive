@@ -8,15 +8,15 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
 <script src="https://cdn.jsdelivr.net/npm/topojson-client@3"></script>
-
 </head>
 <body>
 
 <header class="fp-header">
   <a class="fp-back" href="index.html">← 返回日历</a>
-  <h1>🌌 足迹</h1>
+  <h1>🌌 足迹 </h1>
   <span id="fpUserRole" class="fp-role"></span>
 </header>
+
 
 <div id="mapWrap" class="map-wrap">
   <!-- SVG 地图由 JS 注入 -->
@@ -61,6 +61,30 @@
   </div>
 </div>
 
+<!-- 编辑弹窗 -->
+<div id="editModal" class="fp-modal" style="display:none">
+  <div class="fp-modal-box">
+    <button class="fp-close" id="editModalClose">✕</button>
+    <h2>✏️ 编辑到访记录</h2>
+    <label>到达日期</label>
+    <input type="date" id="editDate">
+    <label>离开日期（可选）</label>
+    <input type="date" id="editEnd">
+    <label>文字记录</label>
+    <textarea id="editNote" rows="4" placeholder="这一次到访的记忆……"></textarea>
+    <label>照片</label>
+    <div id="editPhotos" class="edit-photos"></div>
+    <label>➕ 添加照片</label>
+    <input type="file" id="editFile" accept="image/*" multiple>
+    <div style="display:flex;gap:10px;margin-top:12px">
+      <button id="editCancel" class="fp-ghost" style="flex:1">取消</button>
+      <button id="editSave" class="fp-primary" style="flex:1">💾 保存</button>
+    </div>
+  </div>
+</div>
+
+
+
 <!-- 城市详情弹窗（胶片感） -->
 <div id="detailModal" class="fp-modal" style="display:none">
   <div class="detail-box">
@@ -77,11 +101,15 @@
 <!-- 大图查看器 -->
 <div id="lightbox" class="lightbox" style="display:none">
   <button class="lb-btn lb-prev" id="lbPrev">‹</button>
-  <img id="lbImg" src="" alt="">
+  <img id="lbImg" alt="">
   <button class="lb-btn lb-next" id="lbNext">›</button>
   <div id="lbCounter" class="lb-counter"></div>
 </div>
 
+
+
+
 <script src="footprints.js"></script>
 </body>
 </html>
+
