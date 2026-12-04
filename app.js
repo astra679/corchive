@@ -429,16 +429,7 @@ document.getElementById('authSignInBtn').addEventListener('click', async () => {
   }
 });
 
-document.getElementById('authSignUpBtn').addEventListener('click', async () => {
-  const email = authEmail.value.trim();
-  const password = authPassword.value;
-  if (!email || !password) { alert('请填写邮箱和密码'); return; }
-  if (password.length < 6) { alert('密码至少 6 位'); return; }
 
-  const { error } = await db.auth.signUp({ email, password });
-  if (error) alert('注册失败: ' + error.message);
-  else alert('注册成功，请尝试登录（或已自动登录）');
-});
 
 // ========== 月份切换 / 回到今天 ==========
 document.getElementById('prevMonth').addEventListener('click', () => {
